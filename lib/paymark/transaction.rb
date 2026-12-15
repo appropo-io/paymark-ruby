@@ -23,6 +23,11 @@ module Paymark
 
     attr_accessor :surcharge, :original_transaction_id, :token_reference, :merchant_token, :payer_id, :payer_id_type,
                   :bank
+    attr_accessor :card_number_id
+    # Where the transaction was initiated: "Internet", "MOTO" or "Merchant".
+    attr_accessor :source
+    # "Single", "Recurring" (fixed schedule) or "Unscheduled" (e.g. auto top-up).
+    attr_accessor :frequency
     # 11:21:00 web.1       |    "AuthCode"=>"332212",
     attr_accessor :auth_code
     # 11:21:00 web.1       |    "BatchNumber"=>"20161007",

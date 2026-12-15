@@ -2,6 +2,8 @@
 
 module Paymark
   class Client
+    DATE_FORMAT = "%Y-%m-%dT%H:%M:%S"
+
     attr_accessor :url, :headers
 
     def initialize(options = {})
@@ -79,36 +81,30 @@ module Paymark
       end
     end
 
-    # by reference, txn_id, particular
-    def get_transaction(key_value_pair)
+    # https://secure.paymarkclick.co.nz/api/transaction/search/{transactionId}
+    def get_transaction_by_id(txn_id)
+      attributes = get_xml("transaction/search/#{txn_id}").values.first
+      raise Paymark::Error, "Transaction not found" if attributes.blank?
+
+      CreditCardTransaction.new(attributes)
+    end
+
+    # https://secure.paymarkclick.co.nz/api/transaction/search{?startDate,endDate,reference,particular,clientAccountId}
+    def get_transaction_by_reference(start_date, end_date, reference: nil, particular: nil, client_account_id: nil)
       query_params = {
-        username: @options[:username],
-        password: @options[:password],
-        account_id: @options[:account_id]
-      }
+        startDate: Time.parse(start_date.to_s).strftime(DATE_FORMAT),
+        endDate: Time.parse(end_date.to_s).strftime(DATE_FORMAT),
+        reference: reference,
+        particular: particular&.slice(0..40),
+        clientAccountId: client_account_id
+      }.compact
 
-      key, value = key_value_pair.first
-      response = case key
-                 when :reference
-                   query_params[:reference] = value
-                   client.get("webpayments/paymentservice/rest/QueryTransactionByReference", query_params)
-                 when :txn_id
-                   query_params[:txn_id] = value
-                   client.get("webpayments/paymentservice/rest/QueryTransactionByTxnId", query_params)
-                 when :particular
-                   query_params[:particular] = value[0..40]
-                   client.get("webpayments/paymentservice/rest/QueryTransactionByParticular", query_params)
-                 else
-                   raise Paymark::Error, "Unsupported get by: #{key}"
-                 end
+      root = get_xml("transaction/search", query_params).values.first
+      results = root.is_a?(Hash) ? root.values.find { |value| value.is_a?(Hash) || value.is_a?(Array) } : root
+      attributes = results.is_a?(Array) ? results.first : results
+      raise Paymark::Error, "Transaction not found" if attributes.blank?
 
-      if response.status == 200
-        CreditCardTransaction.new(response.body["CreditCardTransaction"])
-      elsif response.body.is_a? Hash
-        raise Paymark::Error, response.body.dig("CreditCardTransaction", "error_message")
-      else
-        raise Paymark::Error, response.body || "HTTP #{response.status}"
-      end
+      CreditCardTransaction.new(attributes)
     end
 
     def purchase(card_token, amount_in_dollars, transaction_id, particular, args = {})
@@ -132,6 +128,20 @@ module Paymark
 
         raise Paymark::Error, "#{response.status} Server Error"
         # {"code":5000,"message":"Payment Account ID is invalid"}
+      end
+    end
+
+    private
+
+    def get_xml(path, params = {})
+      response = client.get(path, params, { "Accept" => "application/xml" })
+
+      if response.status == 200
+        response.body.is_a?(Hash) ? response.body : {}
+      elsif response.body.is_a? Hash
+        raise Paymark::Error, response.body.dig("Error", "Message")
+      else
+        raise Paymark::Error, response.body || "HTTP #{response.status}"
       end
     end
   end
